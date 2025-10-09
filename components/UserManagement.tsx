@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useRef, useEffect } from 'react';
 
-const API_URL = 'http://localhost:3001/api';
+const API_URL = '/api';
 
 import { User, UserRole } from '../types';
 import ArrowLeftIcon from './icons/ArrowLeftIcon';

@@ -26,7 +26,7 @@ const upload = multer({ storage: storage });
 router.get('/', async (req, res) => {
   try {
     const sql = `
-      SELECT c.*, GROUP_CONCAT(cp.photo_url SEPARATOR '|||') as fotos, c.qr_code_path
+      SELECT c.*, GROUP_CONCAT(cp.photo_url SEPARATOR '|||') as fotos
       FROM cars c
       LEFT JOIN car_photos cp ON c.id = cp.car_id
       GROUP BY c.id

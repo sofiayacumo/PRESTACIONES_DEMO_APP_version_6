@@ -1,7 +1,7 @@
 import React, { useState, useMemo, useRef, useEffect } from 'react';
 
 const API_BASE_URL = 'http://localhost:3001';
-const API_URL = `${API_BASE_URL}/api`;
+const API_URL = '/api';
 
 import { Car, CarStatus, Sector, Category } from '../types';
 import ArrowLeftIcon from './icons/ArrowLeftIcon';

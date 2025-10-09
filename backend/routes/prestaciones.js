@@ -38,8 +38,8 @@ router.get('/', async (req, res) => {
 
     const processedPrestaciones = prestaciones.map(p => ({
       ...p,
-      car: JSON.parse(p.car),
-      client: JSON.parse(p.client),
+      car: typeof p.car === 'string' ? JSON.parse(p.car) : p.car,
+      client: typeof p.client === 'string' ? JSON.parse(p.client) : p.client,
       fotosDevolucion: p.fotosDevolucion ? p.fotosDevolucion.split(',') : []
     }));
 
@@ -89,8 +89,8 @@ router.post('/', async (req, res) => {
 
     const newPrestacion = {
       ...newPrestacionRows[0],
-      car: JSON.parse(newPrestacionRows[0].car),
-      client: JSON.parse(newPrestacionRows[0].client)
+      car: typeof newPrestacionRows[0].car === 'string' ? JSON.parse(newPrestacionRows[0].car) : newPrestacionRows[0].car,
+      client: typeof newPrestacionRows[0].client === 'string' ? JSON.parse(newPrestacionRows[0].client) : newPrestacionRows[0].client
     };
 
     res.status(201).json(newPrestacion);

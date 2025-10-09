@@ -5,7 +5,7 @@ import jsPDF from 'jspdf';
 import html2canvas from 'html2canvas';
 import Swal from 'sweetalert2';
 
-const API_URL = 'http://localhost:3001/api';
+const API_URL = '/api';
 
 import { Car, CarStatus, Sector, Category, Client, CivilStatus, Prestacion, PrestacionStatus } from '../types';
 import ArrowLeftIcon from './icons/ArrowLeftIcon';

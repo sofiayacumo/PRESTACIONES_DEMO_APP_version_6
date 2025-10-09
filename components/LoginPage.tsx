@@ -36,7 +36,7 @@ const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
       <div className="bg-gray-50 shadow-2xl rounded-2xl px-8 pt-10 pb-8 mb-4 border border-gray-200">
         <div className="mb-8 text-center">
           <div className="flex justify-center mb-6">
-            <img src="/logo-empresa.png" alt="Logo de la Empresa" className="w-48" />
+            <img src="logo-empresa.png" alt="Logo de la Empresa" className="w-48" />
           </div>
           <h1 className="text-3xl font-bold text-blue-800">Sistema de Prestamos</h1>
           <p className="text-gray-600 mt-4">Bienvenido, por favor inicie sesión.</p>
