@@ -88,4 +88,14 @@ export interface Prestacion {
   autorizadoPor?: string;
   fotosDevolucion?: string[];
   ficha_firmada_path?: string;
+  // Checklist de Salida
+  kilometraje_salida?: number;
+  combustible_salida?: '1/4' | '1/2' | '3/4' | 'Lleno';
+  rueda_auxilio_salida?: boolean;
+  observaciones_salida?: string;
+  // Checklist de Devolución
+  kilometraje_devolucion?: number;
+  combustible_devolucion?: '1/4' | '1/2' | '3/4' | 'Lleno';
+  rueda_auxilio_devolucion?: boolean;
+  observaciones_devolucion?: string;
 }

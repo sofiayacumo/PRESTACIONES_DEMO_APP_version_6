@@ -19,7 +19,7 @@ import TrashIcon from './icons/TrashIcon';
 import SearchIcon from './icons/SearchIcon';
 import ImageIcon from './icons/ImageIcon';
 import { UserRole } from '../types';
-import { Scanner } from '@yudiel/react-qr-scanner';
+import QrScanner from './QrScanner';
 import QrCodeIcon from './icons/QrCodeIcon';
 
 interface PrestacionesManagementProps {
@@ -57,6 +57,37 @@ const PrestacionFicha: React.FC<{ prestacion: Prestacion }> = ({ prestacion }) =
 };
 
 
+interface NewLoanFormData {
+    clientId: string;
+    loanDate: string;
+    gestionadoPor: string;
+    autorizadoPor: string;
+    kilometraje_salida: number;
+    combustible_salida: '1/4' | '1/2' | '3/4' | 'Lleno';
+    rueda_auxilio_salida: boolean;
+    observaciones_salida: string;
+}
+
+const initialLoanFormData: NewLoanFormData = {
+    clientId: '',
+    loanDate: new Date().toISOString().split('T')[0],
+    gestionadoPor: '',
+    autorizadoPor: '',
+    kilometraje_salida: 0,
+    combustible_salida: 'Lleno',
+    rueda_auxilio_salida: true,
+    observaciones_salida: ''
+};
+
+interface FinishLoanFormData {
+    kilometraje_devolucion: number;
+    combustible_devolucion: '1/4' | '1/2' | '3/4' | 'Lleno';
+    rueda_auxilio_devolucion: boolean;
+    observaciones_devolucion: string;
+    fotosDevolucion: File[];
+    fichaFirmada?: File | null;
+}
+
 const PrestacionesManagement: React.FC<PrestacionesManagementProps> = ({ onBack, userRole }) => {
     const [cars, setCars] = useState<Car[]>([]);
     const [clients, setClients] = useState<Client[]>([]);
@@ -64,15 +95,16 @@ const PrestacionesManagement: React.FC<PrestacionesManagementProps> = ({ onBack,
     const [showModal, setShowModal] = useState(false);
     const [modalDetails, setModalDetails] = useState<Prestacion | null>(null);
     const [selectedCar, setSelectedCar] = useState<Car | null>(null);
-    const [selectedClientId, setSelectedClientId] = useState<string>('');
-    const [loanDate, setLoanDate] = useState<string>(new Date().toISOString().split('T')[0]);
-    const [gestionadoPor, setGestionadoPor] = useState('');
-    const [autorizadoPor, setAutorizadoPor] = useState('');
+    const [newLoanData, setNewLoanData] = useState<NewLoanFormData>(initialLoanFormData);
     const [error, setError] = useState<string>('');
     const [clientSearchTerm, setClientSearchTerm] = useState('');
     const [searchTerm, setSearchTerm] = useState('');
     const [showQrScanner, setShowQrScanner] = useState(false);
     const [qrScannerMode, setQrScannerMode] = useState<'start' | 'finish'>('start');
+
+    // State for the finish loan modal
+    const [finishingPrestacion, setFinishingPrestacion] = useState<Prestacion | null>(null);
+    const [finishLoanData, setFinishLoanData] = useState<FinishLoanFormData | null>(null);
 
     // Report state
     const [showReportModal, setShowReportModal] = useState(false);
@@ -148,10 +180,10 @@ const PrestacionesManagement: React.FC<PrestacionesManagementProps> = ({ onBack,
     
     const handleOpenModal = (car: Car) => {
         setSelectedCar(car);
-        setSelectedClientId('');
-        setLoanDate(new Date().toISOString().split('T')[0]);
-        setGestionadoPor('');
-        setAutorizadoPor('');
+        setNewLoanData({
+            ...initialLoanFormData,
+            kilometraje_salida: car.kilometraje
+        });
         setError('');
         setClientSearchTerm('');
         setShowModal(true);
@@ -162,23 +194,41 @@ const PrestacionesManagement: React.FC<PrestacionesManagementProps> = ({ onBack,
         setSelectedCar(null);
     };
 
+    const handleNewLoanDataChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => {
+        const { name, value } = e.target;
+        const targetType = e.target.type;
+
+        if (targetType === 'checkbox') {
+            const { checked } = e.target as HTMLInputElement;
+            setNewLoanData(prev => ({ ...prev, [name]: checked }));
+        } else {
+            setNewLoanData(prev => ({ ...prev, [name]: value }));
+        }
+    };
+
     const handleSubmitLoan = async () => {
-        if (!selectedCar || !selectedClientId) {
+        if (!selectedCar || !newLoanData.clientId) {
             setError('Debe seleccionar un vehículo y un cliente.');
             return;
         }
 
         try {
+            const body = {
+                carId: selectedCar.id,
+                clientId: parseInt(newLoanData.clientId),
+                loanDate: newLoanData.loanDate,
+                gestionadoPor: newLoanData.gestionadoPor,
+                autorizadoPor: newLoanData.autorizadoPor,
+                kilometraje_salida: newLoanData.kilometraje_salida,
+                combustible_salida: newLoanData.combustible_salida,
+                rueda_auxilio_salida: newLoanData.rueda_auxilio_salida,
+                observaciones_salida: newLoanData.observaciones_salida,
+            };
+
             const response = await fetch(`${API_URL}/prestaciones`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    carId: selectedCar.id,
-                    clientId: parseInt(selectedClientId),
-                    loanDate,
-                    gestionadoPor,
-                    autorizadoPor,
-                }),
+                body: JSON.stringify(body),
             });
 
             if (!response.ok) {
@@ -202,103 +252,83 @@ const PrestacionesManagement: React.FC<PrestacionesManagementProps> = ({ onBack,
         }
     };
 
-    const handleFinishLoan = async (prestacionId: number) => {
-    // 1. Pedir fotos de devolución
-    const { value: files } = await Swal.fire({
-        title: 'Adjuntar Fotos de Devolución',
-        html: `
-            <p class="text-gray-600 mb-4">Por favor, adjunte 2 fotos del estado del vehículo al momento de la devolución.</p>
-            <input type="file" id="swal-file1" class="swal2-file" accept="image/*" multiple>
-        `,
-        showCancelButton: true,
-        confirmButtonText: 'Siguiente',
-        cancelButtonText: 'Cancelar',
-        showLoaderOnConfirm: true,
-        preConfirm: () => {
-            const fileInput = document.getElementById('swal-file1') as HTMLInputElement;
-            if (!fileInput.files || fileInput.files.length !== 2) {
-                Swal.showValidationMessage('Debe seleccionar exactamente 2 fotos.');
-                return false;
+    const handleFinishLoan = (prestacion: Prestacion) => {
+        setFinishingPrestacion(prestacion);
+        setFinishLoanData({
+            kilometraje_devolucion: prestacion.kilometraje_salida || prestacion.car.kilometraje,
+            combustible_devolucion: prestacion.combustible_salida || 'Lleno',
+            rueda_auxilio_devolucion: prestacion.rueda_auxilio_salida === undefined ? true : prestacion.rueda_auxilio_salida,
+            observaciones_devolucion: '',
+            fotosDevolucion: [],
+            fichaFirmada: null,
+        });
+    };
+
+    const handleSubmitFinishLoan = async () => {
+        if (!finishingPrestacion || !finishLoanData) return;
+
+        try {
+            const finishFormData = new FormData();
+
+            // Append checklist data
+            finishFormData.append('kilometraje_devolucion', String(finishLoanData.kilometraje_devolucion));
+            finishFormData.append('combustible_devolucion', finishLoanData.combustible_devolucion);
+            finishFormData.append('rueda_auxilio_devolucion', String(finishLoanData.rueda_auxilio_devolucion));
+            finishFormData.append('observaciones_devolucion', finishLoanData.observaciones_devolucion);
+
+            // Append photos
+            finishLoanData.fotosDevolucion.forEach(file => {
+                finishFormData.append('fotosDevolucion', file);
+            });
+
+            // Append signed form if it exists
+            if (finishLoanData.fichaFirmada) {
+                finishFormData.append('fichaFirmada', finishLoanData.fichaFirmada);
             }
-            return Array.from(fileInput.files);
-        },
-        allowOutsideClick: () => !Swal.isLoading()
-    });
 
-    if (!files) return; // El usuario canceló
+            const finishResponse = await fetch(`${API_URL}/prestaciones/${finishingPrestacion.id}/finish`, {
+                method: 'PUT',
+                body: finishFormData,
+            });
 
-    try {
-        // 2. Subir las fotos de devolución
-        const photoFormData = new FormData();
-        files.forEach(file => {
-            photoFormData.append('fotosDevolucion', file);
-        });
+            if (!finishResponse.ok) {
+                const errorText = await finishResponse.text();
+                throw new Error(errorText || 'Error al finalizar el préstamo.');
+            }
 
-        const photoResponse = await fetch(`${API_URL}/prestaciones/${prestacionId}/photos`, {
-            method: 'POST',
-            body: photoFormData,
-        });
+            const updatedPrestacion = await finishResponse.json();
+            updatePrestacionState(updatedPrestacion);
 
-        if (!photoResponse.ok) {
-            const errorData = await photoResponse.json();
-            throw new Error(errorData.message || 'Error al subir las fotos de devolución');
+            setFinishingPrestacion(null);
+            setFinishLoanData(null);
+
+            Swal.fire('¡Devolución Registrada!', 'El préstamo ha sido marcado como finalizado.', 'success');
+
+        } catch (err) {
+            console.error('Error en handleSubmitFinishLoan:', err);
+            Swal.fire('Error', `Ocurrió un error: ${err.message}`, 'error');
         }
+    };
 
-        // 3. Preguntar por la ficha firmada
-        const { value: signedFileResult, isDenied } = await Swal.fire({
-            title: 'Ficha de Préstamo Firmada',
-            html: `
-                <p class="text-gray-600 mb-4">¿Desea adjuntar la ficha de préstamo firmada? (Opcional)</p>
-                <input type="file" id="swal-file-signed" class="swal2-file" accept=".pdf,.jpg,.jpeg,.png">
-            `,
-            showDenyButton: true,
-            showCancelButton: true,
-            confirmButtonText: 'Adjuntar y Finalizar',
-            denyButtonText: 'Finalizar sin Adjuntar',
-            cancelButtonText: 'Cancelar',
-            showLoaderOnConfirm: true,
-            preConfirm: () => {
-                const fileInput = document.getElementById('swal-file-signed') as HTMLInputElement;
-                return fileInput.files?.[0] || null;
-            },
-            allowOutsideClick: () => !Swal.isLoading()
-        });
+    const handleFinishLoanDataChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => {
+        if (!finishLoanData) return;
 
-        // Si el usuario cancela la segunda alerta, no hacemos nada.
-        if (isDenied === undefined && signedFileResult === undefined) return;
+        const { name, value, type } = e.target;
 
-        const finishFormData = new FormData();
-        if (signedFileResult) { // El usuario adjuntó un archivo
-            finishFormData.append('fichaFirmada', signedFileResult);
+        if (type === 'checkbox') {
+            const { checked } = e.target as HTMLInputElement;
+            setFinishLoanData(prev => prev ? { ...prev, [name]: checked } : null);
+        } else if (type === 'file') {
+            const { files } = e.target as HTMLInputElement;
+            if (name === 'fotosDevolucion') {
+                setFinishLoanData(prev => prev ? { ...prev, fotosDevolucion: files ? Array.from(files) : [] } : null);
+            } else {
+                setFinishLoanData(prev => prev ? { ...prev, [name]: files?.[0] || null } : null);
+            }
+        } else {
+            setFinishLoanData(prev => prev ? { ...prev, [name]: value } : null);
         }
-
-        const finishResponse = await fetch(`${API_URL}/prestaciones/${prestacionId}/finish`, {
-            method: 'PUT',
-            body: finishFormData, // Enviamos el FormData (puede estar vacío)
-        });
-
-        if (!finishResponse.ok) {
-            const errorText = await finishResponse.text();
-            throw new Error(errorText || 'Error al finalizar el préstamo.');
-        }
-
-        const updatedPrestacion = await finishResponse.json();
-        updatePrestacionState(updatedPrestacion);
-
-        const successMessage = signedFileResult
-            ? '¡Devolución Completa!'
-            : '¡Devolución Registrada!';
-        const successSubMessage = signedFileResult
-            ? 'El préstamo fue finalizado y la ficha firmada se ha guardado.'
-            : 'El préstamo ha sido marcado como finalizado.';
-
-        Swal.fire(successMessage, successSubMessage, 'success');
-
-    } catch (err) {
-        console.error('Error en handleFinishLoan:', err);
-        Swal.fire('Error', `Ocurrió un error: ${err.message}`, 'error');
-    }
-};
+    };
 
     const updatePrestacionState = (updatedPrestacion: Prestacion) => {
     setPrestaciones(prev => prev.map(p => p.id === updatedPrestacion.id ? updatedPrestacion : p));
@@ -707,7 +737,7 @@ const PrestacionesManagement: React.FC<PrestacionesManagementProps> = ({ onBack,
                                                     {p.fotosDevolucion && p.fotosDevolucion.length > 0 && (
                                                         <button onClick={() => Swal.fire({
                                                             title: 'Fotos de Devolución',
-                                                            html: p.fotosDevolucion.map(foto => `<img src="http://localhost:3001/${foto.replace(/\\/g, '/')}" class="swal2-image" alt="Foto de devolución">`).join(''),
+                                                            html: p.fotosDevolucion.map(foto => `<img src="${foto.replace(/\\/g, '/')}" class="swal2-image" alt="Foto de devolución">`).join(''),
                                                             showCloseButton: true,
                                                         })} className="text-blue-500 hover:text-blue-600 p-2 rounded-md transition-colors" title="Ver Fotos de Devolución"><ImageIcon className="h-5 w-5"/></button>
                                                     )}
@@ -735,73 +765,107 @@ const PrestacionesManagement: React.FC<PrestacionesManagementProps> = ({ onBack,
             
             {showModal && selectedCar && (
                 <div className="fixed inset-0 bg-black bg-opacity-70 flex justify-center items-center p-4 z-50" aria-modal="true" role="dialog">
-                    <div className="bg-white rounded-2xl shadow-2xl w-full max-w-2xl border border-gray-200 transform transition-all">
+                    <div className="bg-white rounded-2xl shadow-2xl w-full max-w-4xl border border-gray-200 transform transition-all">
                        <div className="flex justify-between items-center p-5 border-b border-gray-200">
                            <h3 className="text-xl font-semibold text-blue-900">Generar Nuevo Préstamo</h3>
                            <button onClick={handleCloseModal} className="text-gray-500 hover:text-blue-800" aria-label="Cerrar" title="Cerrar ventana">
                                <XIcon className="h-6 w-6"/>
                            </button>
                        </div>
-                       <div className="p-6">
+                       <div className="p-6 max-h-[80vh] overflow-y-auto">
                            <div className="bg-gray-50 p-4 rounded-lg mb-6">
                                <h4 className="font-bold text-lg text-blue-900">{selectedCar.marca} {selectedCar.modelo}</h4>
                                <p className="text-gray-700">{selectedCar.version} - Año {selectedCar.ano}</p>
                                <p className="text-gray-600 font-mono mt-1">Patente: {selectedCar.patente}</p>
                            </div>
-                           <div className="space-y-4">
-                                <div>
-                                    <label htmlFor="cliente-search" className="block text-sm font-medium text-gray-700 mb-1">Buscar Cliente (por nombre o DNI)</label>
-                                    <div className="relative">
-                                        <div className="absolute inset-y-0 left-0 flex items-center pl-3 pointer-events-none">
-                                            <SearchIcon className="h-5 w-5 text-gray-400" />
+                           <div className="space-y-6">
+                                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                                    <div>
+                                        <label htmlFor="cliente-search" className="block text-sm font-medium text-gray-700 mb-1">Buscar Cliente (por nombre o DNI)</label>
+                                        <div className="relative">
+                                            <div className="absolute inset-y-0 left-0 flex items-center pl-3 pointer-events-none">
+                                                <SearchIcon className="h-5 w-5 text-gray-400" />
+                                            </div>
+                                            <input
+                                                type="text"
+                                                id="cliente-search"
+                                                placeholder="Escriba para buscar..."
+                                                value={clientSearchTerm}
+                                                onChange={(e) => setClientSearchTerm(e.target.value)}
+                                                className="bg-gray-100 w-full rounded-md border-gray-300 text-blue-900 shadow-sm focus:border-blue-500 focus:ring-blue-500 sm:text-sm py-2.5 pl-10 pr-4"
+                                            />
                                         </div>
-                                        <input
-                                            type="text"
-                                            id="cliente-search"
-                                            placeholder="Escriba para buscar..."
-                                            value={clientSearchTerm}
-                                            onChange={(e) => setClientSearchTerm(e.target.value)}
-                                            className="bg-gray-100 w-full rounded-md border-gray-300 text-blue-900 shadow-sm focus:border-blue-500 focus:ring-blue-500 sm:text-sm py-2.5 pl-10 pr-4"
-                                        />
+                                        <label htmlFor="clientId" className="block text-sm font-medium text-gray-700 mb-1 mt-2">Asociar a Cliente</label>
+                                        <select 
+                                            id="clientId" 
+                                            name="clientId"
+                                            value={newLoanData.clientId} 
+                                            onChange={handleNewLoanDataChange}
+                                            className="bg-gray-100 w-full rounded-md border-gray-300 text-blue-900 shadow-sm focus:border-blue-500 focus:ring-blue-500 sm:text-sm py-2.5 px-3"
+                                            size={filteredClients.length > 1 && filteredClients.length < 6 ? filteredClients.length + 1 : 5}
+                                        >
+                                            <option value="" disabled>-- Seleccione un cliente --</option>
+                                            {filteredClients.map(client => (
+                                                <option key={client.id} value={client.id}>{client.nombreCompleto} (DNI: {client.dni})</option>
+                                            ))}
+                                        </select>
+                                        {filteredClients.length === 0 && (
+                                            <p className="text-yellow-500 text-sm mt-2 text-center">No se encontraron clientes con ese criterio.</p>
+                                        )}
+                                    </div>
+                                    <div className="grid grid-cols-2 gap-4">
+                                        <div>
+                                            <label htmlFor="loanDate" className="block text-sm font-medium text-gray-700 mb-1">Fecha de Préstamo</label>
+                                            <input type="date" id="loanDate" name="loanDate" value={newLoanData.loanDate} onChange={handleNewLoanDataChange} className="bg-gray-100 w-full rounded-md border-gray-300 text-blue-900 shadow-sm focus:border-blue-500 focus:ring-blue-500 sm:text-sm py-2 px-3" />
+                                        </div>
+                                        <div>
+                                            <label htmlFor="kilometraje_salida" className="block text-sm font-medium text-gray-700 mb-1">Kilometraje Salida</label>
+                                            <input type="number" id="kilometraje_salida" name="kilometraje_salida" value={newLoanData.kilometraje_salida} onChange={handleNewLoanDataChange} className="bg-gray-100 w-full rounded-md border-gray-300 text-blue-900 shadow-sm focus:border-blue-500 focus:ring-blue-500 sm:text-sm py-2 px-3" />
+                                        </div>
+                                        <div>
+                                            <label htmlFor="gestionadoPor" className="block text-sm font-medium text-gray-700 mb-1">Gestionado por</label>
+                                            <input type="text" id="gestionadoPor" name="gestionadoPor" value={newLoanData.gestionadoPor} onChange={handleNewLoanDataChange} placeholder="Nombre del gestor" className="bg-gray-100 w-full rounded-md border-gray-300 text-blue-900 shadow-sm focus:border-blue-500 focus:ring-blue-500 sm:text-sm py-2 px-3" />
+                                        </div>
+                                        <div>
+                                            <label htmlFor="autorizadoPor" className="block text-sm font-medium text-gray-700 mb-1">Autorizado por</label>
+                                            <input type="text" id="autorizadoPor" name="autorizadoPor" value={newLoanData.autorizadoPor} onChange={handleNewLoanDataChange} placeholder="Nombre del autorizador" className="bg-gray-100 w-full rounded-md border-gray-300 text-blue-900 shadow-sm focus:border-blue-500 focus:ring-blue-500 sm:text-sm py-2 px-3" />
+                                        </div>
                                     </div>
                                 </div>
-                                <div>
-                                    <label htmlFor="cliente" className="block text-sm font-medium text-gray-700 mb-1">Asociar a Cliente</label>
-                                    <select 
-                                        id="cliente" 
-                                        value={selectedClientId} 
-                                        onChange={(e) => { setSelectedClientId(e.target.value); setError(''); }}
-                                        className="bg-gray-100 w-full rounded-md border-gray-300 text-blue-900 shadow-sm focus:border-blue-500 focus:ring-blue-500 sm:text-sm py-2.5 px-3"
-                                        size={filteredClients.length > 1 && filteredClients.length < 6 ? filteredClients.length + 1 : 5}
-                                    >
-                                        <option value="" disabled>-- Seleccione un cliente --</option>
-                                        {filteredClients.map(client => (
-                                            <option key={client.id} value={client.id}>{client.nombreCompleto} (DNI: {client.dni})</option>
-                                        ))}
-                                    </select>
-                                    {filteredClients.length === 0 && (
-                                        <p className="text-yellow-500 text-sm mt-2 text-center">No se encontraron clientes con ese criterio.</p>
-                                    )}
-                                </div>
-                                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                                    <div>
-                                        <label htmlFor="fecha" className="block text-sm font-medium text-gray-700 mb-1">Fecha de Préstamo</label>
-                                        <input type="date" id="fecha" value={loanDate} onChange={(e) => setLoanDate(e.target.value)} className="bg-gray-100 w-full rounded-md border-gray-300 text-blue-900 shadow-sm focus:border-blue-500 focus:ring-blue-500 sm:text-sm py-2 px-3" />
+
+                                <div className="border-t border-gray-200 pt-6">
+                                    <h4 className="text-md font-semibold text-gray-800 mb-4">Checklist de Salida</h4>
+                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                                        <div className="grid grid-cols-2 gap-4">
+                                            <div>
+                                                <label htmlFor="combustible_salida" className="block text-sm font-medium text-gray-700 mb-1">Combustible</label>
+                                                <select id="combustible_salida" name="combustible_salida" value={newLoanData.combustible_salida} onChange={handleNewLoanDataChange} className="bg-gray-100 w-full rounded-md border-gray-300 text-blue-900 shadow-sm focus:border-blue-500 focus:ring-blue-500 sm:text-sm py-2.5 px-3">
+                                                    <option>1/4</option>
+                                                    <option>1/2</option>
+                                                    <option>3/4</option>
+                                                    <option>Lleno</option>
+                                                </select>
+                                            </div>
+                                            <div>
+                                                <label htmlFor="rueda_auxilio_salida" className="block text-sm font-medium text-gray-700 mb-1">Rueda de Auxilio</label>
+                                                <select id="rueda_auxilio_salida" name="rueda_auxilio_salida" value={String(newLoanData.rueda_auxilio_salida)} onChange={handleNewLoanDataChange} className="bg-gray-100 w-full rounded-md border-gray-300 text-blue-900 shadow-sm focus:border-blue-500 focus:ring-blue-500 sm:text-sm py-2.5 px-3">
+                                                    <option value="true">Sí</option>
+                                                    <option value="false">No</option>
+                                                </select>
+                                            </div>
+                                        </div>
+                                        <div>
+                                            <label htmlFor="observaciones_salida" className="block text-sm font-medium text-gray-700 mb-1">Observaciones de Salida</label>
+                                            <textarea id="observaciones_salida" name="observaciones_salida" value={newLoanData.observaciones_salida} onChange={handleNewLoanDataChange} rows={4} className="bg-gray-100 w-full rounded-md border-gray-300 text-blue-900 shadow-sm focus:border-blue-500 focus:ring-blue-500 sm:text-sm py-2 px-3" placeholder="Anotar aquí cualquier detalle relevante del vehículo al momento de la entrega..."></textarea>
+                                        </div>
                                     </div>
-                                    <div>
-                                        <label htmlFor="gestionadoPor" className="block text-sm font-medium text-gray-700 mb-1">Gestionado por</label>
-                                        <input type="text" id="gestionadoPor" value={gestionadoPor} onChange={(e) => setGestionadoPor(e.target.value)} placeholder="Nombre del gestor" className="bg-gray-100 w-full rounded-md border-gray-300 text-blue-900 shadow-sm focus:border-blue-500 focus:ring-blue-500 sm:text-sm py-2 px-3" />
-                                    </div>
                                 </div>
-                                <div>
-                                    <label htmlFor="autorizadoPor" className="block text-sm font-medium text-gray-700 mb-1">Autorizado por</label>
-                                    <input type="text" id="autorizadoPor" value={autorizadoPor} onChange={(e) => setAutorizadoPor(e.target.value)} placeholder="Nombre del autorizador" className="bg-gray-100 w-full rounded-md border-gray-300 text-blue-900 shadow-sm focus:border-blue-500 focus:ring-blue-500 sm:text-sm py-2 px-3" />
-                                </div>
-                                {error && <p className="text-red-500 text-sm text-center">{error}</p>}
+
+                                {error && <p className="text-red-500 text-sm text-center pt-4">{error}</p>}
                            </div>
                        </div>
                        <div className="flex justify-between items-center bg-gray-100 p-5 mt-2 rounded-b-2xl border-t border-gray-200">
-                           <button type="button" onClick={() => selectedClientId && handlePrintPrestacion({ car: selectedCar, client: clients.find(c => c.id === parseInt(selectedClientId))!, loanDate, gestionadoPor, autorizadoPor, status: PrestacionStatus.ACTIVA, id: 0})} disabled={!selectedClientId} title="Imprimir un comprobante borrador con los datos seleccionados" className="flex items-center gap-2 bg-gray-200 hover:bg-gray-300 text-gray-800 font-bold py-2 px-4 rounded-lg disabled:bg-gray-100 disabled:text-gray-400 disabled:cursor-not-allowed">
+                           <button type="button" onClick={() => newLoanData.clientId && handlePrintPrestacion({ car: selectedCar, client: clients.find(c => c.id === parseInt(newLoanData.clientId))!, loanDate: newLoanData.loanDate, gestionadoPor: newLoanData.gestionadoPor, autorizadoPor: newLoanData.autorizadoPor, status: PrestacionStatus.ACTIVA, id: 0})} disabled={!newLoanData.clientId} title="Imprimir un comprobante borrador con los datos seleccionados" className="flex items-center gap-2 bg-gray-200 hover:bg-gray-300 text-gray-800 font-bold py-2 px-4 rounded-lg disabled:bg-gray-100 disabled:text-gray-400 disabled:cursor-not-allowed">
                                <PrintIcon className="h-5 w-5"/> Imprimir
                            </button>
                            <div className="flex gap-4">
@@ -828,11 +892,36 @@ const PrestacionesManagement: React.FC<PrestacionesManagementProps> = ({ onBack,
                                </div>
                            </div>
 
+                            {/* Checklist Data */}
+                            <div className="border border-gray-200 rounded-lg p-4 bg-white">
+                                <h4 className="text-lg font-semibold text-gray-800 mb-4">Checklist de Estado</h4>
+                                <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-4">
+                                    <div>
+                                        <h5 className="font-bold text-blue-800 mb-2 border-b pb-1">Salida</h5>
+                                        <div className="space-y-2 text-sm">
+                                            <p><span className="font-semibold">KM:</span> {modalDetails.kilometraje_salida?.toLocaleString() || 'N/A'}</p>
+                                            <p><span className="font-semibold">Combustible:</span> {modalDetails.combustible_salida || 'N/A'}</p>
+                                            <p><span className="font-semibold">Rueda Auxilio:</span> {modalDetails.rueda_auxilio_salida ? 'Sí' : 'No'}</p>
+                                            <p><span className="font-semibold">Observaciones:</span> {modalDetails.observaciones_salida || 'Ninguna'}</p>
+                                        </div>
+                                    </div>
+                                    <div>
+                                        <h5 className="font-bold text-green-800 mb-2 border-b pb-1">Devolución</h5>
+                                        <div className="space-y-2 text-sm">
+                                            <p><span className="font-semibold">KM:</span> {modalDetails.kilometraje_devolucion?.toLocaleString() || 'N/A'}</p>
+                                            <p><span className="font-semibold">Combustible:</span> {modalDetails.combustible_devolucion || 'N/A'}</p>
+                                            <p><span className="font-semibold">Rueda Auxilio:</span> {modalDetails.rueda_auxilio_devolucion ? 'Sí' : 'No'}</p>
+                                            <p><span className="font-semibold">Observaciones:</span> {modalDetails.observaciones_devolucion || 'Ninguna'}</p>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
                            {modalDetails.ficha_firmada_path && (
                                <div>
                                    <h4 className="text-lg font-semibold text-blue-900 mb-2">Ficha de Préstamo (Firmada)</h4>
                                    <div className="border rounded-lg p-4 bg-white shadow">
-                                       <img src={`${API_URL.replace('/api', '')}/${modalDetails.ficha_firmada_path.replace(/\\/g, '/')}`} alt="Ficha Firmada" className="max-w-full mx-auto max-h-96 border rounded" />
+                                       <img src={modalDetails.ficha_firmada_path.replace(/\\/g, '/')} alt="Ficha Firmada" className="max-w-full mx-auto max-h-96 border rounded" />
                                    </div>
                                </div>
                            )}
@@ -840,7 +929,7 @@ const PrestacionesManagement: React.FC<PrestacionesManagementProps> = ({ onBack,
                        <div className="flex justify-between items-center bg-white p-4 border-t border-gray-200 rounded-b-2xl">
                            <div>
                                {modalDetails.ficha_firmada_path && (
-                                   <a href={`${API_URL.replace('/api', '')}/${modalDetails.ficha_firmada_path.replace(/\\/g, '/')}`} target="_blank" rel="noopener noreferrer" className="bg-green-600 hover:bg-green-700 text-white font-bold py-2 px-4 rounded-lg flex items-center gap-2 transition-transform transform hover:scale-105">
+                                   <a href={modalDetails.ficha_firmada_path.replace(/\\/g, '/')} target="_blank" rel="noopener noreferrer" className="bg-green-600 hover:bg-green-700 text-white font-bold py-2 px-4 rounded-lg flex items-center gap-2 transition-transform transform hover:scale-105">
                                        <DownloadIcon className="h-5 w-5"/>
                                        Descargar Firmada
                                    </a>
@@ -854,6 +943,78 @@ const PrestacionesManagement: React.FC<PrestacionesManagementProps> = ({ onBack,
                                <button type="button" onClick={() => setModalDetails(null)} title="Cerrar ventana" className="bg-gray-200 hover:bg-gray-300 text-gray-800 font-bold py-2 px-4 rounded-lg">Cerrar</button>
                            </div>
                        </div>
+                    </div>
+                </div>
+            )}
+
+            {finishingPrestacion && finishLoanData && (
+                <div className="fixed inset-0 bg-black bg-opacity-70 flex justify-center items-center p-4 z-50">
+                    <div className="bg-white rounded-2xl shadow-2xl w-full max-w-4xl border border-gray-200">
+                        <div className="flex justify-between items-center p-5 border-b border-gray-200">
+                            <h3 className="text-xl font-semibold text-blue-900">Finalizar Préstamo y Registrar Devolución</h3>
+                            <button onClick={() => setFinishingPrestacion(null)} className="text-gray-500 hover:text-blue-800"><XIcon className="h-6 w-6"/></button>
+                        </div>
+                        <div className="p-6 max-h-[80vh] overflow-y-auto space-y-6">
+                            <div className="bg-gray-50 p-4 rounded-lg">
+                               <h4 className="font-bold text-lg text-blue-900">{finishingPrestacion.car.marca} {finishingPrestacion.car.modelo}</h4>
+                               <p className="text-gray-700">Patente: {finishingPrestacion.car.patente}</p>
+                               <p className="text-gray-600 mt-1">Cliente: {finishingPrestacion.client.nombreCompleto}</p>
+                           </div>
+
+                            {/* Checklist Salida */}
+                            <div className="border border-gray-200 rounded-lg p-4">
+                                <h4 className="text-md font-semibold text-gray-800 mb-3">Checklist de Salida (Solo Lectura)</h4>
+                                <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
+                                    <div className="bg-gray-100 p-2 rounded"><span className="font-semibold">KM Salida:</span> {finishingPrestacion.kilometraje_salida?.toLocaleString() || 'N/A'}</div>
+                                    <div className="bg-gray-100 p-2 rounded"><span className="font-semibold">Combustible:</span> {finishingPrestacion.combustible_salida || 'N/A'}</div>
+                                    <div className="bg-gray-100 p-2 rounded"><span className="font-semibold">Rueda Auxilio:</span> {finishingPrestacion.rueda_auxilio_salida ? 'Sí' : 'No'}</div>
+                                    <div className="col-span-2 md:col-span-4 bg-gray-100 p-2 rounded"><span className="font-semibold">Obs. Salida:</span> {finishingPrestacion.observaciones_salida || 'Ninguna'}</div>
+                                </div>
+                            </div>
+
+                            {/* Formulario Devolucion */}
+                            <div>
+                                <h4 className="text-md font-semibold text-gray-800 mb-4">Checklist de Devolución</h4>
+                                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                                    <div className="grid grid-cols-2 gap-4">
+                                        <div>
+                                            <label htmlFor="kilometraje_devolucion" className="block text-sm font-medium text-gray-700 mb-1">KM Devolución</label>
+                                            <input type="number" id="kilometraje_devolucion" name="kilometraje_devolucion" value={finishLoanData.kilometraje_devolucion} onChange={handleFinishLoanDataChange} className="bg-gray-100 w-full rounded-md border-gray-300"/>
+                                        </div>
+                                        <div>
+                                            <label htmlFor="combustible_devolucion" className="block text-sm font-medium text-gray-700 mb-1">Combustible</label>
+                                            <select id="combustible_devolucion" name="combustible_devolucion" value={finishLoanData.combustible_devolucion} onChange={handleFinishLoanDataChange} className="bg-gray-100 w-full rounded-md border-gray-300">
+                                                <option>1/4</option><option>1/2</option><option>3/4</option><option>Lleno</option>
+                                            </select>
+                                        </div>
+                                        <div className="col-span-2">
+                                            <label htmlFor="rueda_auxilio_devolucion" className="block text-sm font-medium text-gray-700 mb-1">Rueda de Auxilio</label>
+                                            <select id="rueda_auxilio_devolucion" name="rueda_auxilio_devolucion" value={String(finishLoanData.rueda_auxilio_devolucion)} onChange={handleFinishLoanDataChange} className="bg-gray-100 w-full rounded-md border-gray-300">
+                                                <option value="true">Sí</option><option value="false">No</option>
+                                            </select>
+                                        </div>
+                                    </div>
+                                    <div>
+                                        <label htmlFor="observaciones_devolucion" className="block text-sm font-medium text-gray-700 mb-1">Observaciones</label>
+                                        <textarea id="observaciones_devolucion" name="observaciones_devolucion" value={finishLoanData.observaciones_devolucion} onChange={handleFinishLoanDataChange} rows={5} className="bg-gray-100 w-full rounded-md border-gray-300" placeholder="Anotar aquí cualquier detalle..."></textarea>
+                                    </div>
+                                    <div className="md:col-span-2 grid grid-cols-1 md:grid-cols-2 gap-6">
+                                        <div>
+                                            <label htmlFor="fotosDevolucion" className="block text-sm font-medium text-gray-700 mb-1">Fotos Devolución (Opcional)</label>
+                                            <input type="file" id="fotosDevolucion" name="fotosDevolucion" multiple accept="image/*" onChange={handleFinishLoanDataChange} className="bg-gray-100 w-full rounded-md border-gray-300 text-sm"/>
+                                        </div>
+                                        <div>
+                                            <label htmlFor="fichaFirmada" className="block text-sm font-medium text-gray-700 mb-1">Ficha Firmada (Opcional)</label>
+                                            <input type="file" id="fichaFirmada" name="fichaFirmada" accept=".pdf,.jpg,.jpeg,.png" onChange={handleFinishLoanDataChange} className="bg-gray-100 w-full rounded-md border-gray-300 text-sm"/>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        <div className="flex justify-end bg-gray-100 p-5 mt-2 rounded-b-2xl border-t border-gray-200">
+                            <button type="button" onClick={() => setFinishingPrestacion(null)} className="bg-gray-500 hover:bg-gray-600 text-white font-bold py-2 px-4 rounded-lg mr-4">Cancelar</button>
+                            <button type="button" onClick={handleSubmitFinishLoan} className="bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded-lg">Confirmar Devolución</button>
+                        </div>
                     </div>
                 </div>
             )}
@@ -947,7 +1108,7 @@ const PrestacionesManagement: React.FC<PrestacionesManagementProps> = ({ onBack,
                             </button>
                         </div>
                         <div className="p-6">
-                            <Scanner
+                            <QrScanner
                                 onResult={(result) => {
                                     setShowQrScanner(false);
                                     const carId = parseInt(result, 10);
@@ -997,7 +1158,7 @@ const PrestacionesManagement: React.FC<PrestacionesManagementProps> = ({ onBack,
                                         Swal.fire('No Disponible', `El vehículo con patente ${car.patente} tiene estado "${car.estado}" y no puede ser prestado o devuelto en este momento.`, 'warning');
                                     }
                                 }}
-                                onError={(error) => console.error(error?.message)}
+                                onError={(error) => console.error(error)}
                             />
                         </div>
                     </div>

@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useRef, useEffect } from 'react';
 
-const API_BASE_URL = 'http://localhost:3001';
+
 const API_URL = '/api';
 
 import { Car, CarStatus, Sector, Category } from '../types';
@@ -69,7 +69,7 @@ interface UsedCarManagementProps {
 const CarDetailsNaturalLanguage: React.FC<{ car: Car }> = ({ car }) => {
     const getPhotoUrl = (photo: string | File) => {
         if (typeof photo === 'string') {
-            return photo.startsWith('/') ? `${API_BASE_URL}${photo}` : photo;
+            return photo;
         }
         return URL.createObjectURL(photo);
     };
@@ -107,7 +107,7 @@ const CarDetailsNaturalLanguage: React.FC<{ car: Car }> = ({ car }) => {
                 <div className="mt-6 text-center">
                     <h4 className="text-lg font-semibold text-blue-900 mb-3 border-b border-gray-200 pb-2">Código QR</h4>
                     <div className="flex justify-center items-center gap-4">
-                        <img src={`${API_BASE_URL}${car.qr_code_url}`} alt="Código QR del vehículo" className="mx-auto w-48 h-48 object-contain p-2 border border-gray-300 rounded-lg" />
+                        <img src={car.qr_code_url} alt="Código QR del vehículo" className="mx-auto w-48 h-48 object-contain p-2 border border-gray-300 rounded-lg" />
                         <button onClick={() => onPrintQR(car)} className="bg-gray-200 hover:bg-gray-300 text-gray-800 font-bold py-2 px-4 rounded-lg flex items-center gap-2">
                             <PrintIcon className="h-5 w-5"/> Imprimir QR
                         </button>
@@ -312,7 +312,7 @@ const UsedCarManagement: React.FC<UsedCarManagementProps> = ({ onBack, userRole 
 
     const getPhotoUrl = (photo: string | File) => {
         if (typeof photo === 'string') {
-            return photo.startsWith('/') ? `${API_BASE_URL}${photo}` : photo;
+            return photo;
         }
         return URL.createObjectURL(photo);
     };
@@ -372,7 +372,7 @@ const UsedCarManagement: React.FC<UsedCarManagementProps> = ({ onBack, userRole 
                         <div class="text-center p-8 bg-white rounded-lg shadow-lg">
                             <h1 class="text-2xl font-bold mb-2">${car.marca} ${car.modelo}</h1>
                             <p class="text-lg text-gray-600 mb-4 font-mono">${car.patente}</p>
-                            <img src="${API_BASE_URL}${car.qr_code_url}" alt="Código QR del vehículo" class="w-64 h-64 mx-auto" />
+<img src="${car.qr_code_url}" alt="Código QR del vehículo" class="w-64 h-64 mx-auto" />
                             <p class="mt-4 text-sm text-gray-500">ID: ${car.id}</p>
                         </div>
                         <script>setTimeout(() => { window.print(); window.close(); }, 500);</script>
@@ -552,7 +552,7 @@ const UsedCarManagement: React.FC<UsedCarManagementProps> = ({ onBack, userRole 
                                 <div className="col-span-full mt-4 text-center">
                                     <h4 className="text-lg font-semibold text-blue-900 mb-3 border-b border-gray-200 pb-2">Código QR</h4>
                                     <div className="flex justify-center items-center gap-4">
-                                        <img src={`${API_BASE_URL}${editingCar.qr_code_url}`} alt="Código QR del vehículo" className="mx-auto w-48 h-48 object-contain p-2 border border-gray-300 rounded-lg" />
+                                        <img src={editingCar.qr_code_url} alt="Código QR del vehículo" className="mx-auto w-48 h-48 object-contain p-2 border border-gray-300 rounded-lg" />
                                         <button type="button" onClick={() => handlePrintQR(editingCar)} className="bg-gray-200 hover:bg-gray-300 text-gray-800 font-bold py-2 px-4 rounded-lg flex items-center gap-2">
                                             <PrintIcon className="h-5 w-5"/> Imprimir QR
                                         </button>

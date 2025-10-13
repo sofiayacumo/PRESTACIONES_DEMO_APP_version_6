@@ -61,8 +61,10 @@ router.post('/', upload.array('fotos', 4), async (req, res) => {
 
     const {
       marca, modelo, version, ano, kilometraje, estado, patente, 
-      chasis, motor, garantia, sector, categoria, sucursal
+      chasis, motor, garantia: garantiaBody, sector, categoria, sucursal
     } = req.body;
+
+    const garantia = garantiaBody === true || garantiaBody === 'true' ? 1 : 0;
 
     const carSql = `INSERT INTO cars (marca, modelo, version, ano, kilometraje, estado, patente, chasis, motor, garantia, sector, categoria, sucursal) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
     const [carResult] = await connection.query(carSql, [
@@ -127,8 +129,10 @@ router.put('/:id', upload.array('fotos', 4), async (req, res) => {
         const { id } = req.params;
         const {
             marca, modelo, version, ano, kilometraje, estado, patente, 
-            chasis, motor, garantia, sector, categoria, sucursal
+            chasis, motor, garantia: garantiaBody, sector, categoria, sucursal
         } = req.body;
+
+        const garantia = garantiaBody === true || garantiaBody === 'true' ? 1 : 0;
 
         // 1. Actualizar los datos en la tabla `cars`
         const carSql = `UPDATE cars SET marca = ?, modelo = ?, version = ?, ano = ?, kilometraje = ?, estado = ?, patente = ?, chasis = ?, motor = ?, garantia = ?, sector = ?, categoria = ?, sucursal = ? WHERE id = ?`;

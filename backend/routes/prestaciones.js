@@ -22,6 +22,8 @@ router.get('/', async (req, res) => {
     const sql = `
       SELECT 
         p.id, p.loanDate, p.returnDate, p.status, p.gestionadoPor, p.autorizadoPor, p.ficha_firmada_path,
+        p.kilometraje_salida, p.combustible_salida, p.rueda_auxilio_salida, p.observaciones_salida,
+        p.kilometraje_devolucion, p.combustible_devolucion, p.rueda_auxilio_devolucion, p.observaciones_devolucion,
         JSON_OBJECT(
           'id', c.id, 'marca', c.marca, 'modelo', c.modelo, 'version', c.version, 'ano', c.ano, 'patente', c.patente, 'chasis', c.chasis, 'motor', c.motor, 'estado', c.estado, 'garantia', c.garantia, 'sector', c.sector, 'categoria', c.categoria
         ) as car,
@@ -57,12 +59,16 @@ router.post('/', async (req, res) => {
     await connection.beginTransaction();
 
     const {
-      carId, clientId, loanDate, gestionadoPor, autorizadoPor
+      carId, clientId, loanDate, gestionadoPor, autorizadoPor,
+      kilometraje_salida, combustible_salida, rueda_auxilio_salida, observaciones_salida
     } = req.body;
 
-    const prestacionSql = `INSERT INTO prestaciones (car_id, client_id, loanDate, gestionadoPor, autorizadoPor, status) VALUES (?, ?, ?, ?, ?, 'Activa')`;
+    const ruedaAuxilioSalidaInt = rueda_auxilio_salida === true || rueda_auxilio_salida === 'true' ? 1 : 0;
+
+    const prestacionSql = `INSERT INTO prestaciones (car_id, client_id, loanDate, gestionadoPor, autorizadoPor, status, kilometraje_salida, combustible_salida, rueda_auxilio_salida, observaciones_salida) VALUES (?, ?, ?, ?, ?, 'Activa', ?, ?, ?, ?)`;
     const [prestacionResult] = await connection.query(prestacionSql, [
-      carId, clientId, loanDate, gestionadoPor, autorizadoPor
+      carId, clientId, loanDate, gestionadoPor, autorizadoPor,
+      kilometraje_salida, combustible_salida, ruedaAuxilioSalidaInt, observaciones_salida
     ]);
     const newPrestacionId = prestacionResult.insertId;
 
@@ -74,6 +80,8 @@ router.post('/', async (req, res) => {
     const [newPrestacionRows] = await db.query(
       `SELECT 
         p.id, p.loanDate, p.returnDate, p.status, p.gestionadoPor, p.autorizadoPor, p.ficha_firmada_path,
+        p.kilometraje_salida, p.combustible_salida, p.rueda_auxilio_salida, p.observaciones_salida,
+        p.kilometraje_devolucion, p.combustible_devolucion, p.rueda_auxilio_devolucion, p.observaciones_devolucion,
         JSON_OBJECT(
           'id', c.id, 'marca', c.marca, 'modelo', c.modelo, 'version', c.version, 'ano', c.ano, 'patente', c.patente, 'chasis', c.chasis, 'motor', c.motor, 'estado', c.estado, 'garantia', c.garantia, 'sector', c.sector, 'categoria', c.categoria
         ) as car,
@@ -136,14 +144,15 @@ router.post('/:id/photos', upload.array('fotosDevolucion', 2), async (req, res) 
 
 // PUT /api/prestaciones/:id/finish - Finalizar un préstamo
 router.put('/:id/finish', upload.single('fichaFirmada'), async (req, res) => {
-  console.log('req.file:', req.file);
-  console.log('req.body:', req.body);
   const connection = await db.getConnection();
   try {
     await connection.beginTransaction();
 
     const { id } = req.params;
     const file = req.file;
+    const {
+        kilometraje_devolucion, combustible_devolucion, rueda_auxilio_devolucion, observaciones_devolucion
+    } = req.body;
 
     const [prestacionRows] = await connection.query('SELECT car_id FROM prestaciones WHERE id = ?', [id]);
     if (prestacionRows.length === 0) {
@@ -152,23 +161,40 @@ router.put('/:id/finish', upload.single('fichaFirmada'), async (req, res) => {
     }
     const carId = prestacionRows[0].car_id;
 
+    const setClauses = [];
     const params = [];
-    let sql = 'UPDATE prestaciones SET ';
 
     const newStatus = file ? 'Firmada y Finalizada' : 'Finalizada';
-    sql += 'status = ?, ';
+    setClauses.push('status = ?');
     params.push(newStatus);
 
-    sql += 'returnDate = ?, ';
+    setClauses.push('returnDate = ?');
     params.push(new Date().toISOString().split('T')[0]);
 
     if (file) {
-        sql += 'ficha_firmada_path = ?, ';
+        setClauses.push('ficha_firmada_path = ?');
         params.push(file.path);
     }
 
-    sql = sql.slice(0, -2); // Remove trailing comma and space
-    sql += ' WHERE id = ?';
+    if (kilometraje_devolucion) {
+        setClauses.push('kilometraje_devolucion = ?');
+        params.push(kilometraje_devolucion);
+    }
+    if (combustible_devolucion) {
+        setClauses.push('combustible_devolucion = ?');
+        params.push(combustible_devolucion);
+    }
+    if (rueda_auxilio_devolucion !== undefined) {
+        const ruedaAuxilioDevolucionInt = rueda_auxilio_devolucion === true || rueda_auxilio_devolucion === 'true' ? 1 : 0;
+        setClauses.push('rueda_auxilio_devolucion = ?');
+        params.push(ruedaAuxilioDevolucionInt);
+    }
+    if (observaciones_devolucion) {
+        setClauses.push('observaciones_devolucion = ?');
+        params.push(observaciones_devolucion);
+    }
+
+    const sql = `UPDATE prestaciones SET ${setClauses.join(', ')} WHERE id = ?`;
     params.push(id);
 
     await connection.query(sql, params);
@@ -181,6 +207,8 @@ router.put('/:id/finish', upload.single('fichaFirmada'), async (req, res) => {
     const [updatedPrestacionRows] = await db.query(
       `SELECT 
         p.id, p.loanDate, p.returnDate, p.status, p.gestionadoPor, p.autorizadoPor, p.ficha_firmada_path,
+        p.kilometraje_salida, p.combustible_salida, p.rueda_auxilio_salida, p.observaciones_salida,
+        p.kilometraje_devolucion, p.combustible_devolucion, p.rueda_auxilio_devolucion, p.observaciones_devolucion,
         JSON_OBJECT(
           'id', c.id, 'marca', c.marca, 'modelo', c.modelo, 'version', c.version, 'ano', c.ano, 'patente', c.patente, 'chasis', c.chasis, 'motor', c.motor, 'estado', c.estado, 'garantia', c.garantia, 'sector', c.sector, 'categoria', c.categoria
         ) as car,
@@ -197,7 +225,6 @@ router.put('/:id/finish', upload.single('fichaFirmada'), async (req, res) => {
 
     const updatedPrestacion = {
       ...updatedPrestacionRows[0],
-      status: newStatus,
       car: JSON.parse(updatedPrestacionRows[0].car),
       client: JSON.parse(updatedPrestacionRows[0].client),
       fotosDevolucion: updatedPrestacionRows[0].fotosDevolucion ? updatedPrestacionRows[0].fotosDevolucion.split(',') : []
