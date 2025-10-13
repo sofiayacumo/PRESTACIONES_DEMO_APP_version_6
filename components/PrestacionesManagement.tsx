@@ -963,38 +963,38 @@ const PrestacionesManagement: React.FC<PrestacionesManagementProps> = ({ onBack,
                                         return;
                                     }
 
-                                    if (qrScannerMode === 'start') {
-                                        if (car.estado === CarStatus.DISPONIBLE) {
-                                            handleOpenModal(car);
-                                            Swal.fire('Vehículo Encontrado', `Se iniciará un préstamo para el ${car.marca} ${car.modelo}.`, 'success');
-                                        } else if (car.estado === CarStatus.PRESTADO) {
-                                            const prestacion = prestaciones.find(p => p.car.id === carId && p.status === PrestacionStatus.ACTIVA);
-                                            if (prestacion) {
-                                                Swal.fire({
-                                                    title: 'Vehículo en Préstamo',
-                                                    html: `Este vehículo ya está prestado a <strong>${prestacion.client.nombreCompleto}</strong>.<br/>¿Desea registrar su devolución?`,
-                                                    icon: 'info',
-                                                    showCancelButton: true,
-                                                    confirmButtonText: 'Sí, finalizar préstamo',
-                                                    cancelButtonText: 'No, cancelar'
-                                                }).then((result) => {
-                                                    if (result.isConfirmed) {
-                                                        handleFinishLoan(prestacion.id);
-                                                    }
-                                                });
-                                            } else {
-                                                Swal.fire('Error de Datos', 'El vehículo figura como prestado, pero no se encontró un préstamo activo. Por favor, revise los datos.', 'warning');
-                                            }
-                                        } else {
-                                            Swal.fire('No Disponible', `El vehículo con patente ${car.patente} tiene estado "${car.estado}" y no puede ser prestado.`, 'warning');
-                                        }
-                                    } else { // qrScannerMode === 'finish'
+                                    // Unificar la lógica. No importa el modo, si el auto está prestado, se ofrece finalizar.
+                                    if (car.estado === CarStatus.PRESTADO) {
                                         const prestacion = prestaciones.find(p => p.car.id === carId && p.status === PrestacionStatus.ACTIVA);
                                         if (prestacion) {
-                                            handleFinishLoan(prestacion.id);
+                                            Swal.fire({
+                                                title: 'Vehículo en Préstamo',
+                                                html: `Este vehículo ya está prestado a <strong>${prestacion.client.nombreCompleto}</strong>.<br/>¿Desea registrar su devolución?`,
+                                                icon: 'info',
+                                                showCancelButton: true,
+                                                confirmButtonText: 'Sí, finalizar préstamo',
+                                                cancelButtonText: 'No, cancelar'
+                                            }).then((result) => {
+                                                if (result.isConfirmed) {
+                                                    handleFinishLoan(prestacion.id);
+                                                }
+                                            });
                                         } else {
-                                            Swal.fire('Error', `No se encontró un préstamo activo para este vehículo. Su estado actual es "${car.estado}".`, 'error');
+                                            // Esto puede pasar si los datos están desincronizados.
+                                            Swal.fire('Error de Datos', 'El vehículo figura como "Prestado", pero no se encontró un préstamo activo. Por favor, revise el historial y el estado del vehículo.', 'warning');
                                         }
+                                    // Si el auto está disponible y el modo es 'start', se inicia el préstamo.
+                                    } else if (car.estado === CarStatus.DISPONIBLE && qrScannerMode === 'start') {
+                                        handleOpenModal(car);
+                                        Swal.fire('Vehículo Encontrado', `Se iniciará un préstamo para el ${car.marca} ${car.modelo}.`, 'success');
+                                    
+                                    // Si el auto está disponible y el modo es 'finish', es un error.
+                                    } else if (car.estado === CarStatus.DISPONIBLE && qrScannerMode === 'finish') {
+                                        Swal.fire('Vehículo No Prestado', 'Este vehículo está disponible. No se puede finalizar un préstamo que no existe.', 'info');
+                                    
+                                    // Otros estados no permiten acciones de préstamo.
+                                    } else {
+                                        Swal.fire('No Disponible', `El vehículo con patente ${car.patente} tiene estado "${car.estado}" y no puede ser prestado o devuelto en este momento.`, 'warning');
                                     }
                                 }}
                                 onError={(error) => console.error(error?.message)}
