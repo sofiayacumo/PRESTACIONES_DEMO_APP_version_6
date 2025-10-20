@@ -101,6 +101,7 @@ router.post('/', async (req, res) => {
       client: typeof newPrestacionRows[0].client === 'string' ? JSON.parse(newPrestacionRows[0].client) : newPrestacionRows[0].client
     };
 
+    console.log(JSON.stringify(newPrestacion, null, 2));
     res.status(201).json(newPrestacion);
 
   } catch (error) {
@@ -112,44 +113,19 @@ router.post('/', async (req, res) => {
   }
 });
 
-// POST /api/prestaciones/:id/photos - Subir fotos de devolución
-router.post('/:id/photos', upload.array('fotosDevolucion', 2), async (req, res) => {
-  const { id } = req.params;
-  const files = req.files;
 
-  if (!files || files.length === 0) {
-    return res.status(400).json({ message: 'No se subieron archivos.' });
-  }
-
-  const connection = await db.getConnection();
-  try {
-    await connection.beginTransaction();
-
-    const photoSql = 'INSERT INTO prestacion_fotos (prestacion_id, photo_url) VALUES ?';
-    const photoValues = files.map(file => [id, file.path]);
-    await connection.query(photoSql, [photoValues]);
-
-    await connection.commit();
-
-    res.status(200).json({ message: 'Fotos de devolución subidas correctamente.' });
-
-  } catch (error) {
-    await connection.rollback();
-    console.error('Error al subir las fotos de devolución:', error);
-    res.status(500).json({ message: 'Error interno del servidor' });
-  } finally {
-    connection.release();
-  }
-});
 
 // PUT /api/prestaciones/:id/finish - Finalizar un préstamo
-router.put('/:id/finish', upload.single('fichaFirmada'), async (req, res) => {
+router.put('/:id/finish', upload.fields([{ name: 'fichaFirmada', maxCount: 1 }, { name: 'fotosDevolucion', maxCount: 5 }]), async (req, res) => {
   const connection = await db.getConnection();
   try {
     await connection.beginTransaction();
 
     const { id } = req.params;
-    const file = req.file;
+    const files = req.files;
+    const fichaFirmadaFile = files && files.fichaFirmada ? files.fichaFirmada[0] : null;
+    const fotosDevolucionFiles = files && files.fotosDevolucion ? files.fotosDevolucion : [];
+
     const {
         kilometraje_devolucion, combustible_devolucion, rueda_auxilio_devolucion, observaciones_devolucion
     } = req.body;
@@ -161,19 +137,25 @@ router.put('/:id/finish', upload.single('fichaFirmada'), async (req, res) => {
     }
     const carId = prestacionRows[0].car_id;
 
+    if (fotosDevolucionFiles.length > 0) {
+        const photoSql = 'INSERT INTO prestacion_fotos (prestacion_id, photo_url) VALUES ?';
+        const photoValues = fotosDevolucionFiles.map(file => [id, file.path]);
+        await connection.query(photoSql, [photoValues]);
+    }
+
     const setClauses = [];
     const params = [];
 
-    const newStatus = file ? 'Firmada y Finalizada' : 'Finalizada';
+    const newStatus = fichaFirmadaFile ? 'Finalizada y firmada' : 'Finalizada';
     setClauses.push('status = ?');
     params.push(newStatus);
 
     setClauses.push('returnDate = ?');
     params.push(new Date().toISOString().split('T')[0]);
 
-    if (file) {
+    if (fichaFirmadaFile) {
         setClauses.push('ficha_firmada_path = ?');
-        params.push(file.path);
+        params.push(fichaFirmadaFile.path);
     }
 
     if (kilometraje_devolucion) {
@@ -225,8 +207,8 @@ router.put('/:id/finish', upload.single('fichaFirmada'), async (req, res) => {
 
     const updatedPrestacion = {
       ...updatedPrestacionRows[0],
-      car: JSON.parse(updatedPrestacionRows[0].car),
-      client: JSON.parse(updatedPrestacionRows[0].client),
+      car: typeof updatedPrestacionRows[0].car === 'string' ? JSON.parse(updatedPrestacionRows[0].car) : updatedPrestacionRows[0].car,
+      client: typeof updatedPrestacionRows[0].client === 'string' ? JSON.parse(updatedPrestacionRows[0].client) : updatedPrestacionRows[0].client,
       fotosDevolucion: updatedPrestacionRows[0].fotosDevolucion ? updatedPrestacionRows[0].fotosDevolucion.split(',') : []
     };
 

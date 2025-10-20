@@ -144,9 +144,10 @@ const PrestacionesManagement: React.FC<PrestacionesManagementProps> = ({ onBack,
     }, []);
 
     const filteredPrestaciones = useMemo(() => {
-        if (!searchTerm) return prestaciones;
+        const validPrestaciones = prestaciones.filter(p => p && p.car && p.client);
+        if (!searchTerm) return validPrestaciones;
         const lowercasedFilter = searchTerm.toLowerCase();
-        return prestaciones.filter(p =>
+        return validPrestaciones.filter(p =>
             p.car.modelo.toLowerCase().includes(lowercasedFilter) ||
             p.car.patente.toLowerCase().replace(/\s+/g, '').includes(lowercasedFilter.replace(/\s+/g, '')) ||
             p.client.nombreCompleto.toLowerCase().includes(lowercasedFilter) ||
@@ -732,7 +733,7 @@ const PrestacionesManagement: React.FC<PrestacionesManagementProps> = ({ onBack,
                                             <td className="relative whitespace-nowrap py-4 pl-3 pr-4 text-sm font-medium">
                                                 <div className="flex items-center gap-x-1">
                                                     {p.status === PrestacionStatus.ACTIVA && (
-                                                        <button onClick={() => handleFinishLoan(p.id)} className="text-green-500 hover:text-green-600 p-2 rounded-md transition-colors" title="Registrar Devolución"><CheckCircleIcon className="h-5 w-5"/></button>
+                                                        <button onClick={() => handleFinishLoan(p)} className="text-green-500 hover:text-green-600 p-2 rounded-md transition-colors" title="Registrar Devolución"><CheckCircleIcon className="h-5 w-5"/></button>
                                                     )}
                                                     {p.fotosDevolucion && p.fotosDevolucion.length > 0 && (
                                                         <button onClick={() => Swal.fire({
@@ -1137,7 +1138,7 @@ const PrestacionesManagement: React.FC<PrestacionesManagementProps> = ({ onBack,
                                                 cancelButtonText: 'No, cancelar'
                                             }).then((result) => {
                                                 if (result.isConfirmed) {
-                                                    handleFinishLoan(prestacion.id);
+                                                    handleFinishLoan(prestacion);
                                                 }
                                             });
                                         } else {

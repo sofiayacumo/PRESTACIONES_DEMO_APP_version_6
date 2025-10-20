@@ -87,6 +87,23 @@ Se ha implementado un backend funcional y se ha completado la migración de todo
 
 Esta sección documenta los problemas encontrados durante el desarrollo y cómo se resolvieron.
 
+- **Problema 14: Cadena de errores al finalizar préstamos con QR y subida de fotos.**
+  - **Síntoma:** Se reportaron múltiples errores consecutivos al intentar finalizar un préstamo:
+    1.  Desde la app móvil, al escanear un QR para finalizar un préstamo, la acción se confirmaba pero el préstamo no se finalizaba.
+    2.  Luego de un primer arreglo, apareció un error de backend `MulterError: Unexpected field` al intentar subir las fotos de devolución.
+    3.  Tras solucionar el error de Multer, surgió un nuevo error en el backend: `SyntaxError: "[object Object]" is not valid JSON`.
+  - **Causa:** Múltiples causas interrelacionadas:
+    1.  **Error de QR:** En `PrestacionesManagement.tsx`, la función `handleFinishLoan` era llamada con el `id` del préstamo en lugar del objeto `prestacion` completo, causando que el modal de finalización no se abriera correctamente.
+    2.  **Error de Multer:** El endpoint de backend `PUT /api/prestaciones/:id/finish` estaba configurado para aceptar solo un archivo (`fichaFirmada`) usando `upload.single()`. Sin embargo, el frontend enviaba tanto `fichaFirmada` como `fotosDevolucion` a este único endpoint, provocando un conflicto.
+    3.  **Error de JSON.parse:** Después de unificar la subida de archivos en el backend, el objeto de respuesta del préstamo actualizado (`updatedPrestacion`) intentaba parsear con `JSON.parse()` campos que ya eran objetos (`car` y `client`), resultando en un error de sintaxis.
+  - **Solución:** Se implementaron las siguientes correcciones en secuencia:
+    1.  **Corrección del QR:** En `PrestacionesManagement.tsx`, se modificó la llamada en el `onResult` del scanner para que pasara el objeto `prestacion` completo a `handleFinishLoan`.
+    2.  **Refactorización del Backend (Multer):**
+        -   Se eliminó el endpoint `POST /api/prestaciones/:id/photos` que había quedado obsoleto.
+        -   Se modificó el endpoint `PUT /api/prestaciones/:id/finish` para que utilizara `upload.fields([...])`, permitiéndole procesar simultáneamente los campos `fichaFirmada` y `fotosDevolucion` en una sola llamada.
+        -   Se añadió la lógica para guardar las `fotosDevolucion` en la base de datos dentro de este endpoint unificado.
+    3.  **Corrección de JSON.parse:** En la respuesta del endpoint `PUT /api/prestaciones/:id/finish`, se añadió una verificación de tipo (`typeof ... === 'string'`) antes de usar `JSON.parse()` en los campos `car` y `client`, replicando la lógica segura que ya existía en el endpoint `GET`.
+
 - **Problema 13: Corrección de estado y refinamiento de UI para ficha firmada.**
   - **Síntoma:** Después de adjuntar una ficha firmada, el estado del préstamo no se actualizaba en la interfaz (aparecía en blanco). Adicionalmente, por pedido del usuario, se decidió centralizar la visualización de documentos.
   - **Causa:** 

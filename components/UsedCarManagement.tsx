@@ -3,7 +3,7 @@ import React, { useState, useMemo, useRef, useEffect } from 'react';
 
 const API_URL = '/api';
 
-import { Car, CarStatus, Sector, Category } from '../types';
+import { Car, CarStatus, Sector, Category, Prestacion } from '../types';
 import ArrowLeftIcon from './icons/ArrowLeftIcon';
 import PlusIcon from './icons/PlusIcon';
 import TrashIcon from './icons/TrashIcon';
@@ -57,6 +57,16 @@ interface HistoryEvent {
   date: string;
   action: 'Creado' | 'Modificado' | 'Eliminado';
   carSnapshot: Car;
+}
+
+interface CombinedHistoryEvent {
+    id: string;
+    date: string;
+    type: 'CarActivity' | 'LoanActivity';
+    action: string;
+    car: Car;
+    client?: { nombreCompleto: string; dni: string };
+    prestacion?: Prestacion;
 }
 
 const initialHistory: HistoryEvent[] = [];
@@ -127,26 +137,35 @@ const UsedCarManagement: React.FC<UsedCarManagementProps> = ({ onBack, userRole 
     const [formData, setFormData] = useState<Omit<Car, 'id'> & { version: string, fotos: (File | string)[] }>(emptyCar);
     const [photoError, setPhotoError] = useState<string>('');
     const [history, setHistory] = useState<HistoryEvent[]>(initialHistory);
-    const [modalData, setModalData] = useState<HistoryEvent | null>(null);
+    const [modalData, setModalData] = useState<CombinedHistoryEvent | null>(null);
+    const [prestaciones, setPrestaciones] = useState<Prestacion[]>([]);
     const [searchTerm, setSearchTerm] = useState('');
     const formRef = useRef<HTMLDivElement>(null);
 
     useEffect(() => {
-        const fetchCars = async () => {
+        const fetchData = async () => {
             try {
-                const response = await fetch(`${API_URL}/cars`);
-                if (!response.ok) {
-                    throw new Error('Error al cargar los vehículos');
+                const [carsRes, prestacionesRes] = await Promise.all([
+                    fetch(`${API_URL}/cars`),
+                    fetch(`${API_URL}/prestaciones`)
+                ]);
+
+                if (!carsRes.ok || !prestacionesRes.ok) {
+                    throw new Error('Error al cargar los datos iniciales');
                 }
-                const data: Car[] = await response.json();
-                setCars(data);
+
+                const carsData = await carsRes.json();
+                const prestacionesData = await prestacionesRes.json();
+
+                setCars(carsData);
+                setPrestaciones(prestacionesData);
+
             } catch (error) {
                 console.error(error);
-                alert('No se pudo conectar con el servidor para obtener los vehículos.');
+                alert('No se pudo conectar con el servidor para obtener los datos.');
             }
         };
-
-        fetchCars();
+        fetchData();
     }, []);
     
     const filteredCars = useMemo(() => {
@@ -159,16 +178,57 @@ const UsedCarManagement: React.FC<UsedCarManagementProps> = ({ onBack, userRole 
         );
     }, [cars, searchTerm]);
 
+    const combinedHistory = useMemo(() => {
+        const carEvents: CombinedHistoryEvent[] = history.map(event => ({
+            id: `car-${event.id}`,
+            date: event.date,
+            type: 'CarActivity',
+            action: event.action,
+            car: event.carSnapshot,
+        }));
+
+        const loanEvents: CombinedHistoryEvent[] = [];
+        prestaciones.filter(p => p.car).forEach(p => {
+            loanEvents.push({
+                id: `prestacion-start-${p.id}`,
+                date: p.loanDate,
+                type: 'LoanActivity',
+                action: 'Préstamo Iniciado',
+                car: p.car,
+                client: p.client,
+                prestacion: p,
+            });
+
+            if (p.returnDate) {
+                loanEvents.push({
+                    id: `prestacion-finish-${p.id}`,
+                    date: p.returnDate,
+                    type: 'LoanActivity',
+                    action: 'Préstamo Finalizado',
+                    car: p.car,
+                    client: p.client,
+                    prestacion: p,
+                });
+            }
+        });
+
+        const allEvents = [...carEvents, ...loanEvents];
+        allEvents.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+
+        return allEvents;
+    }, [history, prestaciones]);
+
     const filteredHistory = useMemo(() => {
-        if (!searchTerm) return history;
+        if (!searchTerm) return combinedHistory;
         const lowercasedFilter = searchTerm.toLowerCase();
-        return history.filter(event =>
-            event.carSnapshot.marca.toLowerCase().includes(lowercasedFilter) ||
-            event.carSnapshot.modelo.toLowerCase().includes(lowercasedFilter) ||
-            event.carSnapshot.version.toLowerCase().includes(lowercasedFilter) ||
-            event.carSnapshot.patente.toLowerCase().replace(/\s+/g, '').includes(lowercasedFilter.replace(/\s+/g, ''))
+        return combinedHistory.filter(event =>
+            event.car.marca.toLowerCase().includes(lowercasedFilter) ||
+            event.car.modelo.toLowerCase().includes(lowercasedFilter) ||
+            event.car.version.toLowerCase().includes(lowercasedFilter) ||
+            event.car.patente.toLowerCase().replace(/\s+/g, '').includes(lowercasedFilter.replace(/\s+/g, '')) ||
+            (event.client && event.client.nombreCompleto.toLowerCase().includes(lowercasedFilter))
         );
-    }, [history, searchTerm]);
+    }, [combinedHistory, searchTerm]);
 
     const addHistoryEvent = (action: HistoryEvent['action'], car: Car) => {
         const newEvent: HistoryEvent = {
@@ -712,24 +772,67 @@ const UsedCarManagement: React.FC<UsedCarManagementProps> = ({ onBack, userRole 
             </div>
 
             {modalData && (
-                 <div className="fixed inset-0 bg-black bg-opacity-70 flex justify-center items-center p-4 z-50" aria-modal="true" role="dialog">
-                    <div className="bg-white rounded-2xl shadow-2xl w-full max-w-3xl border border-gray-200 transform transition-all">
-                       <div className="flex justify-between items-center p-5 border-b border-gray-200">
-                           <h3 className="text-xl font-semibold text-blue-900">Detalles del Historial</h3>
-                           <button onClick={() => setModalData(null)} className="text-gray-500 hover:text-blue-800" aria-label="Cerrar" title="Cerrar esta ventana"><XIcon className="h-6 w-6"/></button>
-                       </div>
-                       <div className="p-6 max-h-[70vh] overflow-y-auto">
-                           <div className="bg-gray-50 p-4 rounded-lg mb-6 text-center">
-                               <p><span className="font-semibold text-gray-700">Acción:</span> <strong className="text-blue-900">{modalData.action}</strong></p>
-                               <p><span className="font-semibold text-gray-700">Fecha:</span> <strong className="text-blue-900">{new Date(modalData.date).toLocaleString()}</strong></p>
-                           </div>
-                           <div className="text-left">
-                               <pre className="bg-gray-800 text-white p-4 rounded-lg text-sm">{JSON.stringify(modalData.carSnapshot, null, 2)}</pre>
-                           </div>
-                       </div>
-                       <div className="flex justify-end p-4 border-t border-gray-200 bg-gray-50 rounded-b-2xl">
+                <div className="fixed inset-0 bg-black bg-opacity-70 flex justify-center items-center p-4 z-50" aria-modal="true" role="dialog">
+                    <div className="bg-white rounded-2xl shadow-2xl w-full max-w-4xl border border-gray-200 transform transition-all">
+                        <div className="flex justify-between items-center p-5 border-b border-gray-200">
+                            <h3 className="text-xl font-semibold text-blue-900">Detalles del Historial</h3>
+                            <button onClick={() => setModalData(null)} className="text-gray-500 hover:text-blue-800" aria-label="Cerrar" title="Cerrar esta ventana"><XIcon className="h-6 w-6"/></button>
+                        </div>
+                        <div className="p-6 max-h-[80vh] overflow-y-auto space-y-6">
+                            {modalData.type === 'LoanActivity' && modalData.prestacion ? (
+                                <div>
+                                    <h4 className="text-lg font-semibold text-blue-900 mb-2">Detalles del Préstamo</h4>
+                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                        <div className="bg-gray-100 p-3 rounded-lg">
+                                            <p className="text-sm font-semibold text-gray-600">Vehículo</p>
+                                            <p className="text-base text-blue-900">{`${modalData.car.marca} ${modalData.car.modelo} (${modalData.car.patente})`}</p>
+                                        </div>
+                                        <div className="bg-gray-100 p-3 rounded-lg">
+                                            <p className="text-sm font-semibold text-gray-600">Cliente</p>
+                                            <p className="text-base text-blue-900">{`${modalData.client?.nombreCompleto} (DNI: ${modalData.client?.dni})`}</p>
+                                        </div>
+                                        <div className="bg-gray-100 p-3 rounded-lg">
+                                            <p className="text-sm font-semibold text-gray-600">Fecha de Préstamo</p>
+                                            <p className="text-base text-blue-900">{new Date(modalData.prestacion.loanDate).toLocaleDateString()}</p>
+                                        </div>
+                                        <div className="bg-gray-100 p-3 rounded-lg">
+                                            <p className="text-sm font-semibold text-gray-600">Fecha de Devolución</p>
+                                            <p className="text-base text-blue-900">{modalData.prestacion.returnDate ? new Date(modalData.prestacion.returnDate).toLocaleDateString() : 'N/A'}</p>
+                                        </div>
+                                        <div className="bg-gray-100 p-3 rounded-lg">
+                                            <p className="text-sm font-semibold text-gray-600">KM Salida</p>
+                                            <p className="text-base text-blue-900">{modalData.prestacion.kilometraje_salida?.toLocaleString() || 'N/A'} km</p>
+                                        </div>
+                                        <div className="bg-gray-100 p-3 rounded-lg">
+                                            <p className="text-sm font-semibold text-gray-600">KM Devolución</p>
+                                            <p className="text-base text-blue-900">{modalData.prestacion.kilometraje_devolucion?.toLocaleString() || 'N/A'} km</p>
+                                        </div>
+                                        <div className="bg-gray-100 p-3 rounded-lg col-span-full">
+                                            <p className="text-sm font-semibold text-gray-600">Observaciones Salida</p>
+                                            <p className="text-base text-blue-900">{modalData.prestacion.observaciones_salida || 'Ninguna'}</p>
+                                        </div>
+                                        <div className="bg-gray-100 p-3 rounded-lg col-span-full">
+                                            <p className="text-sm font-semibold text-gray-600">Observaciones Devolución</p>
+                                            <p className="text-base text-blue-900">{modalData.prestacion.observaciones_devolucion || 'Ninguna'}</p>
+                                        </div>
+                                    </div>
+                                </div>
+                            ) : (
+                                <div>
+                                    <h4 className="text-lg font-semibold text-blue-900 mb-2">Detalles de la Actividad del Vehículo</h4>
+                                    <div className="bg-gray-50 p-4 rounded-lg mb-6 text-center">
+                                       <p><span className="font-semibold text-gray-700">Acción:</span> <strong className="text-blue-900">{modalData.action}</strong></p>
+                                       <p><span className="font-semibold text-gray-700">Fecha:</span> <strong className="text-blue-900">{new Date(modalData.date).toLocaleString()}</strong></p>
+                                   </div>
+                                   <div className="text-left">
+                                       <pre className="bg-gray-800 text-white p-4 rounded-lg text-sm">{JSON.stringify(modalData.car, null, 2)}</pre>
+                                   </div>
+                                </div>
+                            )}
+                        </div>
+                        <div className="flex justify-end p-4 border-t border-gray-200 bg-gray-50 rounded-b-2xl">
                             <button type="button" onClick={() => setModalData(null)} title="Cerrar esta ventana" className="bg-gray-200 hover:bg-gray-300 text-gray-800 font-bold py-2 px-4 rounded-lg">Cerrar</button>
-                       </div>
+                        </div>
                     </div>
                 </div>
             )}
